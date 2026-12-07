@@ -589,6 +589,8 @@
         let auth = null;
         let currentUser = null;
         let cloudReady = false;
+        let cloudError = '';
+        const BUILD_TAG = 'firebase-v2';
         // Khóa lưu trữ đa tầng cho môi trường độc lập / Google Sites iframe
         const STORAGE_KEYS = {
             QUIZZES: `THCS_TINHOC_QUIZZES_${appId}`,
@@ -776,15 +778,13 @@
         function updateStorageHealthBadge() {
             const badge = document.getElementById('storage-health-badge');
             if (!badge) return;
-            if (cloudReady) {
+            const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+            if (cloudReady && !cloudError) {
                 badge.className = "text-xs px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 font-semibold";
-                badge.innerHTML = `<i class="fa-solid fa-cloud-check mr-1"></i> Đã kết nối đám mây + lưu trình duyệt`;
-            } else if (memoryStore.localStorageAvailable) {
-                badge.className = "text-xs px-2.5 py-1 rounded-lg bg-sky-50 text-sky-700 font-semibold";
-                badge.innerHTML = `<i class="fa-solid fa-hard-drive mr-1"></i> Lưu trực tiếp trên trình duyệt + phiên`;
+                badge.innerHTML = `<i class="fa-solid fa-cloud-check mr-1"></i> Đã kết nối đám mây (${BUILD_TAG})`;
             } else {
                 badge.className = "text-xs px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 font-semibold";
-                badge.innerHTML = `<i class="fa-solid fa-shield-halved mr-1"></i> Chế độ bộ nhớ phiên (hỗ trợ xuất/nhập gói đề)`;
+                badge.innerHTML = `<i class="fa-solid fa-triangle-exclamation mr-1"></i> Chưa nối đám mây (${BUILD_TAG})` + (cloudError ? ` - Lỗi: <span class="font-mono">${esc(cloudError)}</span>` : ' - đang kết nối...');
             }
         }
         // =====================================================================
@@ -826,10 +826,11 @@
                 const firebaseApp = initializeApp(firebaseConfig);
                 auth = getAuth(firebaseApp);
                 db = getFirestore(firebaseApp);
+                const withTimeout = (p) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej({ code: 'timeout-dang-nhap-qua-10-giay' }), 10000))]);
                 if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-                    await signInWithCustomToken(auth, __initial_auth_token);
+                    await withTimeout(signInWithCustomToken(auth, __initial_auth_token));
                 } else {
-                    await signInAnonymously(auth);
+                    await withTimeout(signInAnonymously(auth));
                 }
                 onAuthStateChanged(auth, (user) => {
                     currentUser = user;
@@ -841,6 +842,7 @@
                 });
             } catch (error) {
                 console.warn("Chạy ở chế độ lưu trữ nội bộ/phiên độc lập:", error.message || error);
+                cloudError = (error && (error.code || error.message)) || String(error);
                 cloudReady = false;
                 updateStorageHealthBadge();
             }
@@ -868,6 +870,8 @@
                 applyMergedQuizzesToState(merged);
             }, (error) => {
                 console.warn("Lỗi đồng bộ danh sách bộ đề đám mây:", error);
+                cloudError = (error && (error.code || error.message)) || 'loi-doc-du-lieu';
+                updateStorageHealthBadge();
             });
         }
         // =====================================================================
